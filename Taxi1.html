@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Taxi Simulator — 500 km²</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; font-family: 'Inter', sans-serif;
+      background: #0f172a;
+    }
+    #game-canvas {
+      display: block; width: 100%; height: 100%;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    .btn-taxi {
+      background: linear-gradient(135deg, #facc15 0%, #eab308 100%);
+      color: #0f172a;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(234, 179, 8, 0.4);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn-taxi:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-taxi:active { transform: translateY(1px); }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+      color: #fff;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
+      animation: pulseBorder 1.1s infinite;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+    .siren-overlay {
+      pointer-events: none;
+      position: fixed; inset: 0; z-index: 20;
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .siren-active {
+      opacity: 1;
+      animation: sirenFlash 0.55s infinite alternate;
+    }
+    @keyframes sirenFlash {
+      0% { box-shadow: inset 0 0 90px 25px rgba(239, 68, 68, 0.45); }
+      100% { box-shadow: inset 0 0 90px 25px rgba(59, 130, 246, 0.45); }
+    }
+    /* Custom scrollbar for shop modal */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(250, 204, 21, 0.6); border-radius: 99px; }
+  </style>
+</head>
+<body class="text-white">
+
+  <!-- 3D Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Police Siren Screen Edge Flash -->
+  <div id="siren-overlay" class="siren-overlay"></div>
+
+  <!-- START SCREEN -->
+  <div id="start-screen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="glass rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center border border-yellow-400/30">
+      <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-yellow-400 text-slate-900 text-3xl mb-4 shadow-lg shadow-yellow-400/30">
+        🚕
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white mb-2">
+        TAXI <span class="text-yellow-400">SIMULATOR</span> 3D
+      </h1>
+      <p class="text-slate-300 text-sm sm:text-base mb-5">
+        500 km² katta dunyo, Mashina Bozori, Shahar Bog'i, 15$ jarima va Militsiya tizimi bilan!
+      </p>
+      <div class="grid grid-cols-2 gap-2.5 text-left text-xs sm:text-sm text-slate-200 bg-slate-900/60 p-4 rounded-2xl mb-6">
+        <div><span class="text-yellow-400 font-bold">W A S D / Strelka</span> — Yurish / Haydash</div>
+        <div><span class="text-yellow-400 font-bold">[F]</span> — Mashinadan tushish / chiqish</div>
+        <div><span class="text-yellow-400 font-bold">[E]</span> — Skameykaga o'tirish</div>
+        <div><span class="text-yellow-400 font-bold">[B]</span> — Mashina Bozori (Shop)</div>
+        <div><span class="text-yellow-400 font-bold">[P]</span> — 15$ Jarimani to'lash</div>
+        <div><span class="text-yellow-400 font-bold">Q / E (sichqoncha)</span> — Kamera</div>
+      </div>
+      <button id="btn-start" class="btn-taxi w-full py-3.5 rounded-2xl text-lg tracking-wide cursor-pointer">
+        O'YINNI BOSHLASH
+      </button>
+    </div>
+  </div>
+
+  <!-- HUD: TOP LEFT (Money, Speed, Car, Fine Alert) -->
+  <div class="fixed top-3 left-3 z-30 flex flex-col gap-2 max-w-[260px] sm:max-w-[300px]">
+    <div class="glass rounded-2xl p-3 flex items-center gap-3">
+      <div class="w-11 h-11 rounded-xl bg-yellow-400/20 border border-yellow-400/40 flex items-center justify-center text-2xl">
+        💵
+      </div>
+      <div class="leading-tight">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Balans</div>
+        <div id="hud-money" class="text-xl sm:text-2xl font-black text-emerald-400">$100</div>
+      </div>
+      <div class="ml-auto text-right leading-tight">
+        <div class="text-[11px] text-slate-400 font-semibold">Tezlik</div>
+        <div class="text-lg sm:text-xl font-black text-yellow-400"><span id="hud-speed">0</span> <span class="text-xs font-semibold text-slate-300">km/s</span></div>
+      </div>
+    </div>
+
+    <div class="glass rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+      <span class="text-slate-300 font-semibold truncate" id="hud-car-name">Nexia Classic</span>
+      <span id="hud-zone" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">Shahar • 80 km/s</span>
+    </div>
+
+    <!-- Fine Alert Banner -->
+    <div id="fine-panel" class="hidden glass rounded-2xl p-3 border border-red-500/60 bg-red-950/70">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-black text-red-400 uppercase tracking-wider">⚠️ Qoida buzildi!</span>
+        <span id="fine-timer" class="text-xs font-black bg-red-600 px-2 py-0.5 rounded-full">30s</span>
+      </div>
+      <p id="fine-reason" class="text-[11px] text-red-100 mb-2">Tezlik oshirildi! Jarima: $15</p>
+      <button id="btn-pay-fine" class="btn-danger w-full py-1.5 rounded-xl text-xs cursor-pointer">
+        Jarimani to'lash $15 [P]
+      </button>
+    </div>
+
+    <!-- Police Chase Alert -->
+    <div id="police-panel" class="hidden glass rounded-2xl p-2.5 border border-blue-400/70 bg-blue-950/80 text-center">
+      <div class="text-xs font-black text-blue-300 animate-pulse">
+        🚨 MILITSIYA QUVMOQDA!
+      </div>
+      <div class="text-[10px] text-slate-200 mt-0.5">Qoching yoki 15$ to'lab qutuling [P]</div>
+    </div>
+  </div>
+
+  <!-- HUD: TOP RIGHT (Mission + Action Buttons) -->
+  <div class="fixed top-3 right-3 z-30 flex flex-col items-end gap-2 max-w-[260px] sm:max-w-[300px]">
+    <div class="flex gap-1.5 flex-wrap justify-end">
+      <button id="btn-shop" class="btn-taxi px-3 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer">
+        🛒 <span>Mashina Bozori [B]</span>
+      </button>
+      <button id="btn-sound" class="glass px-2.5 py-2 rounded-xl text-xs sm:text-sm hover:bg-slate-800 cursor-pointer" title="Ovoz">
+        🔊
+      </button>
+    </div>
+
+    <!-- Mission Card -->
+    <div class="glass rounded-2xl p-3 w-full">
+      <div class="flex items-center justify-between mb-1">
+        <span id="mission-status" class="text-[11px] uppercase tracking-wider font-bold text-yellow-400">Yo'lovchi kutilmoqda</span>
+        <span id="mission-fare" class="text-sm font-black text-emerald-400">~$50</span>
+      </div>
+      <div id="mission-desc" class="text-xs text-slate-200 font-medium">
+        Yashil nurli joyga borib yo'lovchini oling.
+      </div>
+      <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+        <span>Masofa: <b id="mission-dist" class="text-white">0.0 km</b></span>
+        <span>Jami safar: <b id="hud-trips" class="text-white">0</b></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD: BOTTOM LEFT (Minimap 500 km²) -->
+  <div class="fixed bottom-3 left-3 z-30">
+    <div class="glass rounded-2xl p-2 border border-white/15">
+      <div class="flex items-center justify-between px-1 mb-1">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-yellow-400">Xarita • 500 km²</span>
+        <span id="hud-coords" class="text-[10px] text-slate-300 font-mono">0, 0 km</span>
+      </div>
+      <canvas id="minimap" width="148" height="148" class="rounded-xl block bg-slate-900 border border-white/10"></canvas>
+      <div class="flex items-center justify-between gap-2 px-1 mt-1 text-[9px] text-slate-300">
+        <span><b class="text-emerald-400">●</b> Bog'</span>
+        <span><b class="text-sky-400">●</b> Do'kon</span>
+        <span><b class="text-yellow-400">●</b> Mijoz</span>
+        <span><b class="text-red-400">●</b> Polis</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD: BOTTOM CENTER (Contextual Prompt & Toast) -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none">
+    <div id="toast" class="hidden glass px-4 py-2 rounded-full text-xs sm:text-sm font-bold text-white border border-yellow-400/40 shadow-xl"></div>
+    <div id="prompt" class="hidden glass px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold text-yellow-300 border border-yellow-400/50 shadow-xl pointer-events-auto cursor-pointer"></div>
+  </div>
+
+  <!-- MOBILE CONTROLS (Shown on small touch screens) -->
+  <div id="mobile-controls" class="fixed bottom-3 right-3 z-30 flex flex-col gap-1.5 sm:hidden">
+    <div class="flex justify-center">
+      <button data-key="KeyW" class="mob-btn glass w-12 h-12 rounded-xl text-lg font-black active:bg-yellow-400 active:text-slate-900">▲</button>
+    </div>
+    <div class="flex gap-1.5">
+      <button data-key="KeyA" class="mob-btn glass w-12 h-12 rounded-xl text-lg font-black active:bg-yellow-400 active:text-slate-900">◀</button>
+      <button data-key="KeyS" class="mob-btn glass w-12 h-12 rounded-xl text-lg font-black active:bg-yellow-400 active:text-slate-900">▼</button>
+      <button data-key="KeyD" class="mob-btn glass w-12 h-12 rounded-xl text-lg font-black active:bg-yellow-400 active:text-slate-900">▶</button>
+    </div>
+    <div class="flex gap-1.5 mt-1">
+      <button id="mob-f" class="glass flex-1 py-1.5 rounded-lg text-[10px] font-bold">F: Tushish</button>
+      <button id="mob-e" class="glass flex-1 py-1.5 rounded-lg text-[10px] font-bold">E: O'tirish</button>
+    </div>
+  </div>
+
+  <!-- SHOP MODAL ("Mashina Bozori") -->
+  <div id="shop-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+    <div class="glass rounded-3xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-yellow-400/30">
+      <div class="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-white">🚗 Mashina Bozori (Avtosalon)</h2>
+          <p class="text-xs text-slate-300">Narxi oshgani sari tezligi, boshqaruvi va chiroyi yaxshilanadi!</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="bg-slate-900/80 px-3 py-1.5 rounded-xl text-emerald-400 font-black text-sm">
+            <span id="shop-money">$100</span>
+          </div>
+          <button id="btn-close-shop" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer">✕</button>
+        </div>
+      </div>
+      <div id="shop-list" class="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 overflow-y-auto">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- JAIL OVERLAY (2 minutes = 120 seconds) -->
+  <div id="jail-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+    <div class="glass rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-2 border-red-500/70">
+      <div class="text-5xl mb-3">🚔⛓️</div>
+      <h2 class="text-2xl sm:text-3xl font-black text-red-400 mb-2">SIZ QAMALDINGIZ!</h2>
+      <p class="text-sm text-slate-200 mb-5">
+        $15 jarimani o'z vaqtida to'lamaganingiz uchun Militsiya sizni <b>2 daqiqaga</b> qamab qo'ydi.
+      </p>
+      <div class="bg-slate-900/90 rounded-2xl py-4 px-6 mb-5 border border-white/10">
+        <div class="text-xs uppercase tracking-widest text-slate-400 mb-1">Ozodlikka qolgan vaqt</div>
+        <div id="jail-timer" class="text-5xl font-black font-mono text-yellow-400">02:00</div>
+      </div>
+      <p class="text-xs text-slate-400">
+        Iltimos kuting... Jarima bekor qilindi va vaqt tugashi bilan yana taksi haydashni davom ettirasiz.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    //  1. GAME DATA & CONSTANTS
+    // =========================================================
+    const WORLD_HALF = 1100; // 2200 x 2200 units (scaled to represent ~500 km²: 1 unit ≈ 0.01 km)
+    const KM_SCALE = 22.4 / 2200; // 22.4 km x 22.4 km ≈ 501.76 km²
+    const CITY_RADIUS = 380; // Speed limit zone
+    const SHOP_POS = { x: 120, z: -120 };
+    const PARK_CENTER = { x: 0, z: 0 };
+
+    const CAR_CATALOG = [
+      {
+        id: 'nexia',
+        name: 'Nexia Classic',
+        tier: 'Boshlang\'ich',
+        price: 0,
+        maxSpeed: 90,   // km/h
+        accel: 18,
+        turnSpeed: 2.3,
+        color: 0xfacc15,
+        bodyW: 2.1, bodyL: 4.5, bodyH: 0.72,
+        cabinH: 0.62,
+        spoiler: false,
+        stripe: false,
+        glow: false,
+        desc: 'Oddiy va ishonchli taksi.'
+      },
+      {
+        id: 'cobalt',
+        name: 'Cobalt Taxi',
+        tier: 'Standart',
+        price: 150,
+        maxSpeed: 120,
+        accel: 24,
+        turnSpeed: 2.5,
+        color: 0xfef08a,
+        bodyW: 2.2, bodyL: 4.7, bodyH: 0.76,
+        cabinH: 0.64,
+        spoiler: false,
+        stripe: true,
+        glow: false,
+        desc: 'Keng salon va yaxshiroq tezlanish.'
+      },
+      {
+        id: 'malibu',
+        name: 'Malibu Turbo',
+        tier: 'Komfort',
+        price: 350,
+        maxSpeed: 155,
+        accel: 32,
+        turnSpeed: 2.7,
+        color: 0x1e293b,
+        bodyW: 2.3, bodyL: 5.0, bodyH: 0.68,
+        cabinH: 0.56,
+        spoiler: true,
+        stripe: true,
+        glow: false,
+        desc: 'Tezkor biznes-klass sedan.'
+      },
+      {
+        id: 'bmw',
+        name: 'BMW M5 Sport',
+        tier: 'Biznes',
+        price: 750,
+        maxSpeed: 195,
+        accel: 42,
+        turnSpeed: 2.95,
+        color: 0x2563eb,
+        bodyW: 2.35, bodyL: 5.05, bodyH: 0.64,
+        cabinH: 0.52,
+        spoiler: true,
+        stripe: true,
+        glow: true,
+        desc: 'Sport dvigatel va ajoyib dizayn.'
+      },
+      {
+        id: 'bugatti',
+        name: 'Super Taxi GT',
+        tier: 'Lyuks',
+        price: 1500,
+        maxSpeed: 250,
+        accel: 58,
+        turnSpeed: 3.15,
+        color: 0xf97316,
+        bodyW: 2.45, bodyL: 5.2, bodyH: 0.56,
+        cabinH: 0.45,
+        spoiler: true,
+        stripe: true,
+        glow: true,
+        desc: 'Eng tez va hashamatli giper-taksi!'
+      }
+    ];
+
+    // Game State
+    const state = {
+      started: false,
+      money: 100,
+      ownedCars: ['nexia'],
+      currentCarId: 'nexia',
+      tripsCompleted: 0,
+      mode: 'car', // 'car' | 'foot' | 'sitting' | 'jail'
+      soundOn: true,
+      speed: 0, // world units / sec
+      heading: 0,
+      camYaw: 0,
+      // Fine & Police
+      hasFine: false,
+      fineTimer: 0,
+      fineReason: '',
+      fineCooldown: 0,
+      policeActive: false,
+      jailTimer: 0,
+      // Mission
+      missionStage: 'pickup', // 'pickup' | 'dropoff'
+      pickupPos: { x: 80, z: 80 },
+      dropoffPos: { x: -200, z: 180 },
+      expectedFare: 50,
+      // Sitting
+      activeBench: null,
+      // Input
+      keys: {}
+    };
+
+    // =========================================================
+    //  2. AUDIO ENGINE (Web Audio API - No external files)
+    // =========================================================
+    let audioCtx = null;
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+    }
+    function playTone(freq, duration = 0.15, type = 'sine', vol = 0.08) {
+      if (!state.soundOn || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+    function sfxCash() {
+      playTone(660, 0.12, 'triangle', 0.1);
+      setTimeout(() => playTone(880, 0.18, 'triangle', 0.1), 90);
+    }
+    function sfxFine() {
+      playTone(220, 0.2, 'sawtooth', 0.09);
+      setTimeout(() => playTone(160, 0.3, 'sawtooth', 0.09), 180);
+    }
+    function sfxPickup() {
+      playTone(520, 0.12, 'sine', 0.1);
+      setTimeout(() => playTone(650, 0.16, 'sine', 0.1), 100);
+    }
+    let sirenTick = 0;
+
+    // =========================================================
+    //  3. THREE.JS SCENE SETUP
+    // =========================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7ec8e3);
+    scene.fog = new THREE.Fog(0x7ec8e3, 180, 620);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 900);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b6e3c, 0.78);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff4d6, 0.95);
+    sunLight.position.set(160, 240, 120);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 650;
+    const d = 180;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    scene.add(sunLight);
+
+    // Ground plane (huge green grass world)
+    const groundGeo = new THREE.PlaneGeometry(WORLD_HALF * 2.2, WORLD_HALF * 2.2);
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0x3f8f47 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // =========================================================
+    //  4. BUILD ROADS, CITY, PARK, BENCHES, TREES & FLOWERS
+    // =========================================================
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x2b2f36 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const roadSpacing = 120;
+    const roadWidth = 14;
+    const trafficLights = [];
+    const benches = [];
+
+    function buildRoads() {
+      // Main grid roads across the big open world
+      for (let i = -8; i <= 8; i++) {
+        const pos = i * roadSpacing;
+        if (pos === 0) continue; // Keep center free for Shahar Bog'i (City Park)
+
+        // North-South road
+        const rNS = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, WORLD_HALF * 1.9), roadMat);
+        rNS.rotation.x = -Math.PI / 2;
+        rNS.position.set(pos, 0.04, 0);
+        rNS.receiveShadow = true;
+        scene.add(rNS);
+
+        // East-West road
+        const rEW = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_HALF * 1.9, roadWidth), roadMat);
+        rEW.rotation.x = -Math.PI / 2;
+        rEW.position.set(0, 0.045, pos);
+        rEW.receiveShadow = true;
+        scene.add(rEW);
+
+        // Yellow center dashed line (subtle)
+        const dashNS = new THREE.Mesh(new THREE.PlaneGeometry(0.4, WORLD_HALF * 1.85), lineMat);
+        dashNS.rotation.x = -Math.PI / 2;
+        dashNS.position.set(pos, 0.06, 0);
+        scene.add(dashNS);
+
+        const dashEW = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_HALF * 1.85, 0.4), lineMat);
+        dashEW.rotation.x = -Math.PI / 2;
+        dashEW.position.set(0, 0.065, pos);
+        scene.add(dashEW);
+      }
+
+      // Outer ring road around park at ±60
+      const ringGeoH = new THREE.PlaneGeometry(134, roadWidth);
+      const ringGeoV = new THREE.PlaneGeometry(roadWidth, 134);
+      [60, -60].forEach(z => {
+        const m = new THREE.Mesh(ringGeoH, roadMat);
+        m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, z);
+        scene.add(m);
+      });
+      [60, -60].forEach(x => {
+        const m = new THREE.Mesh(ringGeoV, roadMat);
+        m.rotation.x = -Math.PI / 2; m.position.set(x, 0.05, 0);
+        scene.add(m);
+      });
+
+      // Add Traffic Lights at key intersections
+      const tlCoords = [
+        { x: 120, z: 120 }, { x: -120, z: 120 },
+        { x: 120, z: -120 }, { x: -120, z: -120 },
+        { x: 240, z: 120 }, { x: -240, z: -120 }
+      ];
+      tlCoords.forEach((c, idx) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 6.5, 8), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+        pole.position.set(c.x + 8.5, 3.25, c.z + 8.5);
+        scene.add(pole);
+
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.8, 0.9), new THREE.MeshLambertMaterial({ color: 0x0f172a }));
+        box.position.set(c.x + 8.5, 6.2, c.z + 8.5);
+        scene.add(box);
+
+        const redLight = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+        redLight.position.set(c.x + 8.5, 6.9, c.z + 8.0);
+        scene.add(redLight);
+
+        const greenLight = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+        greenLight.position.set(c.x + 8.5, 5.5, c.z + 8.0);
+        scene.add(greenLight);
+
+        trafficLights.push({
+          x: c.x, z: c.z,
+          redLight, greenLight,
+          isRed: idx % 2 === 0,
+          timer: (idx * 2.5) % 10
+        });
+      });
+    }
+
+    function createTree(x, z, isPine = false, scale = 1) {
+      const group = new THREE.Group();
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35 * scale, 0.5 * scale, 3.2 * scale, 7),
+        new THREE.MeshLambertMaterial({ color: 0x6b4423 })
+      );
+      trunk.position.y = 1.6 * scale;
+      trunk.castShadow = true;
+      group.add(trunk);
+
+      if (isPine) {
+        const coneMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.6 * scale, 4.5 * scale, 7), coneMat);
+        c1.position.y = 4.2 * scale; c1.castShadow = true; group.add(c1);
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.9 * scale, 3.8 * scale, 7), coneMat);
+        c2.position.y = 6.4 * scale; c2.castShadow = true; group.add(c2);
+      } else {
+        const leafColors = [0x22c55e, 0x16a34a, 0x4ade80, 0x15803d];
+        const col = leafColors[Math.floor(Math.random() * leafColors.length)];
+        const crown = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(2.6 * scale, 0),
+          new THREE.MeshLambertMaterial({ color: col })
+        );
+        crown.position.y = 4.8 * scale;
+        crown.castShadow = true;
+        group.add(crown);
+      }
+      group.position.set(x, 0, z);
+      scene.add(group);
+    }
+
+    function createFlowerPatch(x, z) {
+      const flowerColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xf97316, 0xec4899, 0x38bdf8];
+      for (let i = 0; i < 6; i++) {
+        const col = flowerColors[Math.floor(Math.random() * flowerColors.length)];
+        const f = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 6, 6),
+          new THREE.MeshLambertMaterial({ color: col })
+        );
+        f.position.set(
+          x + (Math.random() - 0.5) * 4,
+          0.35,
+          z + (Math.random() - 0.5) * 4
+        );
+        scene.add(f);
+      }
+    }
+
+    function createBench(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const woodMat = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+      const metalMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 1.1), woodMat);
+      seat.position.y = 0.85; seat.castShadow = true; g.add(seat);
+
+      const back = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.8, 0.18), woodMat);
+      back.position.set(0, 1.4, -0.45); back.rotation.x = -0.15; back.castShadow = true; g.add(back);
+
+      [-1.4, 1.4].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.85, 0.9), metalMat);
+        leg.position.set(lx, 0.42, 0); g.add(leg);
+      });
+
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+      benches.push({ x, z, rotY });
+    }
+
+    function buildCityPark() {
+      // Park grass pad
+      const parkGrass = new THREE.Mesh(
+        new THREE.PlaneGeometry(102, 102),
+        new THREE.MeshLambertMaterial({ color: 0x2f9e44 })
+      );
+      parkGrass.rotation.x = -Math.PI / 2;
+      parkGrass.position.set(0, 0.08, 0);
+      parkGrass.receiveShadow = true;
+      scene.add(parkGrass);
+
+      // Cross walking paths
+      const pathMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+      const p1 = new THREE.Mesh(new THREE.PlaneGeometry(7, 98), pathMat);
+      p1.rotation.x = -Math.PI / 2; p1.position.y = 0.11; scene.add(p1);
+      const p2 = new THREE.Mesh(new THREE.PlaneGeometry(98, 7), pathMat);
+      p2.rotation.x = -Math.PI / 2; p2.position.y = 0.11; scene.add(p2);
+
+      // Central Fountain
+      const basin = new THREE.Mesh(
+        new THREE.CylinderGeometry(9, 10, 1.1, 20),
+        new THREE.MeshLambertMaterial({ color: 0xcbd5e1 })
+      );
+      basin.position.y = 0.55; scene.add(basin);
+
+      const water = new THREE.Mesh(
+        new THREE.CylinderGeometry(8.2, 8.2, 0.9, 20),
+        new THREE.MeshLambertMaterial({ color: 0x38bdf8 })
+      );
+      water.position.y = 0.7; scene.add(water);
+
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 1.6, 4.2, 12),
+        new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
+      );
+      pillar.position.y = 2.4; scene.add(pillar);
+
+      const spout = new THREE.Mesh(
+        new THREE.SphereGeometry(1.4, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+      );
+      spout.position.y = 4.9; scene.add(spout);
+
+      // Benches around the fountain & paths
+      createBench(0, 14, Math.PI);
+      createBench(0, -14, 0);
+      createBench(14, 0, -Math.PI / 2);
+      createBench(-14, 0, Math.PI / 2);
+      createBench(22, 10, Math.PI);
+      createBench(-22, -10, 0);
+
+      // Lush park trees & flower beds
+      const parkTrees = [
+        [-28, -28], [28, -28], [-28, 28], [28, 28],
+        [-40, -16], [40, -16], [-40, 16], [40, 16],
+        [-16, -40], [16, -40], [-16, 40], [16, 40]
+      ];
+      parkTrees.forEach(([x, z], i) => {
+        createTree(x, z, i % 2 === 0, 1.15);
+        createFlowerPatch(x + 4, z - 4);
+      });
+    }
+
+    function buildBuildingsAndScenery() {
+      const buildingColors = [0x64748b, 0x94a3b8, 0x475569, 0x334155, 0x0ea5e9, 0xd97706, 0xe2e8f0, 0x818cf8];
+
+      // Car Dealership (Mashina Bozori) Beacon
+      const shopPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 26),
+        new THREE.MeshLambertMaterial({ color: 0x0284c7 })
+      );
+      shopPad.rotation.x = -Math.PI / 2;
+      shopPad.position.set(SHOP_POS.x + 25, 0.08, SHOP_POS.z - 25);
+      scene.add(shopPad);
+
+      const shopBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.5, 2.5, 70, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+      );
+      shopBeam.position.set(SHOP_POS.x + 25, 35, SHOP_POS.z - 25);
+      scene.add(shopBeam);
+
+      // Generate city blocks
+      for (let gx = -5; gx <= 5; gx++) {
+        for (let gz = -5; gz <= 5; gz++) {
+          if (Math.abs(gx) <= 0 && Math.abs(gz) <= 0) continue; // Park
+          const cx = gx * roadSpacing + 60;
+          const cz = gz * roadSpacing + 60;
+          if (Math.abs(cx - (SHOP_POS.x + 25)) < 40 && Math.abs(cz - (SHOP_POS.z - 25)) < 40) continue;
+
+          const distFromCenter = Math.hypot(cx, cz);
+          if (distFromCenter < 520) {
+            // Urban building
+            const w = 18 + Math.random() * 20;
+            const d = 18 + Math.random() * 20;
+            const h = distFromCenter < 260 ? 22 + Math.random() * 44 : 10 + Math.random() * 22;
+            const col = buildingColors[Math.floor(Math.random() * buildingColors.length)];
+            const b = new THREE.Mesh(
+              new THREE.BoxGeometry(w, h, d),
+              new THREE.MeshLambertMaterial({ color: col })
+            );
+            b.position.set(cx, h / 2, cz);
+            b.castShadow = true;
+            b.receiveShadow = true;
+            scene.add(b);
+
+            // Roof accent
+            const roof = new THREE.Mesh(
+              new THREE.BoxGeometry(w * 0.8, 1.2, d * 0.8),
+              new THREE.MeshLambertMaterial({ color: 0x0f172a })
+            );
+            roof.position.set(cx, h + 0.6, cz);
+            scene.add(roof);
+          }
+
+          // Surround with trees & flowers
+          if (Math.random() < 0.85) {
+            createTree(cx + 28, cz + 28, Math.random() > 0.5, 0.9 + Math.random() * 0.6);
+            createTree(cx - 28, cz - 28, Math.random() > 0.5, 0.9 + Math.random() * 0.6);
+          }
+          if (Math.random() < 0.4) {
+            createFlowerPatch(cx + 20, cz - 24);
+          }
+        }
+      }
+    }
+
+    buildRoads();
+    buildCityPark();
+    buildBuildingsAndScenery();
+
+    // =========================================================
+    //  5. PLAYER CAR, HUMAN CHARACTER & POLICE CAR
+    // =========================================================
+    const carGroup = new THREE.Group();
+    carGroup.position.set(0, 0, 68);
+    scene.add(carGroup);
+
+    function rebuildPlayerCar(spec) {
+      while (carGroup.children.length > 0) {
+        carGroup.remove(carGroup.children[0]);
+      }
+
+      const bodyMat = new THREE.MeshLambertMaterial({ color: spec.color });
+      const darkMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const glassMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
+
+      // Chassis
+      const body = new THREE.Mesh(new THREE.BoxGeometry(spec.bodyW, spec.bodyH, spec.bodyL), bodyMat);
+      body.position.y = 0.65;
+      body.castShadow = true;
+      carGroup.add(body);
+
+      // Cabin
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.bodyW * 0.84, spec.cabinH, spec.bodyL * 0.52),
+        glassMat
+      );
+      cabin.position.set(0, 0.65 + spec.bodyH / 2 + spec.cabinH / 2 - 0.05, -0.2);
+      cabin.castShadow = true;
+      carGroup.add(cabin);
+
+      // Taxi roof sign
+      const taxiSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.28, 0.4),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      taxiSign.position.set(0, 0.65 + spec.bodyH / 2 + spec.cabinH + 0.14, -0.2);
+      carGroup.add(taxiSign);
+
+      // Racing stripe for higher tier cars
+      if (spec.stripe) {
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.04, spec.bodyL * 0.96),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        );
+        stripe.position.set(0, 0.65 + spec.bodyH / 2 + 0.02, 0);
+        carGroup.add(stripe);
+      }
+
+      // Spoiler for sporty/luxury cars
+      if (spec.spoiler) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(spec.bodyW * 0.92, 0.14, 0.5), darkMat);
+        sp.position.set(0, 1.32, -spec.bodyL / 2 + 0.25);
+        carGroup.add(sp);
+      }
+
+      // Underglow for luxury cars
+      if (spec.glow) {
+        const gl = new THREE.Mesh(
+          new THREE.PlaneGeometry(spec.bodyW * 1.15, spec.bodyL * 1.05),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        );
+        gl.rotation.x = -Math.PI / 2;
+        gl.position.y = 0.08;
+        carGroup.add(gl);
+      }
+
+      // Headlights
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      [-spec.bodyW * 0.32, spec.bodyW * 0.32].forEach(hx => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.1), hlMat);
+        hl.position.set(hx, 0.72, spec.bodyL / 2 + 0.02);
+        carGroup.add(hl);
+      });
+
+      // Taillights
+      const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      [-spec.bodyW * 0.32, spec.bodyW * 0.32].forEach(tx => {
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 0.1), tlMat);
+        tl.position.set(tx, 0.72, -spec.bodyL / 2 - 0.02);
+        carGroup.add(tl);
+      });
+
+      // Wheels
+      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12);
+      const wheelCoords = [
+        [-spec.bodyW / 2, 0.42, spec.bodyL * 0.3],
+        [spec.bodyW / 2, 0.42, spec.bodyL * 0.3],
+        [-spec.bodyW / 2, 0.42, -spec.bodyL * 0.3],
+        [spec.bodyW / 2, 0.42, -spec.bodyL * 0.3]
+      ];
+      wheelCoords.forEach(([wx, wy, wz]) => {
+        const w = new THREE.Mesh(wheelGeo, darkMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, wy, wz);
+        carGroup.add(w);
+      });
+    }
+    rebuildPlayerCar(CAR_CATALOG[0]);
+
+    // Direction Arrow floating above car
+    const arrowGroup = new THREE.Group();
+    const arrowCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.65, 1.8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+    );
+    arrowCone.rotation.x = Math.PI / 2;
+    arrowGroup.add(arrowCone);
+    arrowGroup.position.set(0, 3.6, 0);
+    scene.add(arrowGroup);
+
+    // 3D Human Character (for walking & sitting on benches)
+    const playerMesh = new THREE.Group();
+    const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.0, 0.45), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+    pBody.position.y = 1.25; pBody.castShadow = true; playerMesh.add(pBody);
+    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), new THREE.MeshLambertMaterial({ color: 0xfcd5b5 }));
+    pHead.position.y = 2.05; pHead.castShadow = true; playerMesh.add(pHead);
+    const pLegs = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.78, 0.4), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+    pLegs.position.y = 0.4; playerMesh.add(pLegs);
+    playerMesh.visible = false;
+    scene.add(playerMesh);
+
+    // Police Car (Militsiya)
+    const policeGroup = new THREE.Group();
+    const polBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.8, 4.8), new THREE.MeshLambertMaterial({ color: 0xf8fafc }));
+    polBody.position.y = 0.65; policeGroup.add(polBody);
+    const polCabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.65, 2.3), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
+    polCabin.position.set(0, 1.35, -0.2); policeGroup.add(polCabin);
+    const polRed = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.25, 0.35), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    polRed.position.set(-0.4, 1.8, -0.1); policeGroup.add(polRed);
+    const polBlue = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.25, 0.35), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+    polBlue.position.set(0.4, 1.8, -0.1); policeGroup.add(polBlue);
+    policeGroup.visible = false;
+    scene.add(policeGroup);
+
+    // =========================================================
+    //  6. MISSION MARKERS (Passenger & Destination)
+    // =========================================================
+    const pickupMarker = new THREE.Group();
+    const pRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.8, 4.0, 24),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    );
+    pRing.rotation.x = -Math.PI / 2; pRing.position.y = 0.2; pickupMarker.add(pRing);
+    const pBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.8, 1.8, 60, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.26, side: THREE.DoubleSide })
+    );
+    pBeam.position.y = 30; pickupMarker.add(pBeam);
+    // Passenger figure
+    const passFig = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 2.0, 8), new THREE.MeshLambertMaterial({ color: 0xf43f5e }));
+    passFig.position.y = 1.0; pickupMarker.add(passFig);
+    scene.add(pickupMarker);
+
+    const dropoffMarker = new THREE.Group();
+    const dRing = new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 4.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+    );
+    dRing.rotation.x = -Math.PI / 2; dRing.position.y = 0.2; dropoffMarker.add(dRing);
+    const dBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.1, 2.1, 70, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
+    );
+    dBeam.position.y = 35; dropoffMarker.add(dBeam);
+    scene.add(dropoffMarker);
+
+    function randomRoadPoint(minDistFrom = null, minDist = 180, maxDist = 480) {
+      for (let t = 0; t < 20; t++) {
+        const idx = Math.floor(Math.random() * 7) - 3; // -3..3
+        const onNS = Math.random() > 0.5;
+        let x, z;
+        if (onNS) {
+          x = (idx === 0 ? 60 : idx * roadSpacing);
+          z = (Math.random() - 0.5) * 680;
+        } else {
+          z = (idx === 0 ? 60 : idx * roadSpacing);
+          x = (Math.random() - 0.5) * 680;
+        }
+        if (!minDistFrom || Math.hypot(x - minDistFrom.x, z - minDistFrom.z) >= minDist && Math.hypot(x - minDistFrom.x, z - minDistFrom.z) <= maxDist) {
+          return { x, z };
+        }
+      }
+      return { x: 120, z: 240 };
+    }
+
+    function spawnNewMission() {
+      state.missionStage = 'pickup';
+      state.pickupPos = randomRoadPoint(carGroup.position, 60, 260);
+      state.dropoffPos = randomRoadPoint(state.pickupPos, 150, 480);
+
+      const tripUnits = Math.hypot(state.dropoffPos.x - state.pickupPos.x, state.dropoffPos.z - state.pickupPos.z);
+      // Average fare ~$50 (range roughly $30 to $85 depending on distance)
+      state.expectedFare = Math.max(25, Math.round(tripUnits * 0.175 + (Math.random() * 10 - 5)));
+
+      pickupMarker.position.set(state.pickupPos.x, 0, state.pickupPos.z);
+      pickupMarker.visible = true;
+      dropoffMarker.visible = false;
+      updateMissionUI();
+    }
+
+    // =========================================================
+    //  7. UI HELPERS, FINE, POLICE & JAIL
+    // =========================================================
+    const elMoney = document.getElementById('hud-money');
+    const elSpeed = document.getElementById('hud-speed');
+    const elCarName = document.getElementById('hud-car-name');
+    const elZone = document.getElementById('hud-zone');
+    const elFinePanel = document.getElementById('fine-panel');
+    const elFineTimer = document.getElementById('fine-timer');
+    const elFineReason = document.getElementById('fine-reason');
+    const elPolicePanel = document.getElementById('police-panel');
+    const elSiren = document.getElementById('siren-overlay');
+    const elPrompt = document.getElementById('prompt');
+    const elToast = document.getElementById('toast');
+    const elJailModal = document.getElementById('jail-modal');
+    const elJailTimer = document.getElementById('jail-timer');
+
+    let toastTimeout = null;
+    function showToast(msg, duration = 2600) {
+      elToast.textContent = msg;
+      elToast.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => elToast.classList.add('hidden'), duration);
+    }
+
+    function getCurrentCar() {
+      return CAR_CATALOG.find(c => c.id === state.currentCarId) || CAR_CATALOG[0];
+    }
+
+    function updateMissionUI() {
+      const mStatus = document.getElementById('mission-status');
+      const mDesc = document.getElementById('mission-desc');
+      const mFare = document.getElementById('mission-fare');
+      document.getElementById('hud-trips').textContent = state.tripsCompleted;
+      mFare.textContent = `$${state.expectedFare}`;
+      if (state.missionStage === 'pickup') {
+        mStatus.textContent = "Yo'lovchi kutmoqda";
+        mStatus.className = "text-[11px] uppercase tracking-wider font-bold text-emerald-400";
+        mDesc.textContent = "Yashil nurli joyga borib mijozni oling.";
+      } else {
+        mStatus.textContent = "Yo'lovchi mashinada";
+        mStatus.className = "text-[11px] uppercase tracking-wider font-bold text-yellow-400";
+        mDesc.textContent = "Mijozni sariq nurli manzilga yetkazing!";
+      }
+    }
+
+    function triggerFine(reason) {
+      if (state.hasFine || state.policeActive || state.fineCooldown > 0 || state.mode === 'jail') return;
+      state.hasFine = true;
+      state.fineTimer = 30;
+      state.fineReason = `${reason} Jarima: $15`;
+      elFineReason.textContent = state.fineReason;
+      elFinePanel.classList.remove('hidden');
+      sfxFine();
+      showToast(`⚠️ Jarima: $15! (${reason}) [P] bilan to'lang.`, 3200);
+    }
+
+    function payFine() {
+      if (!state.hasFine && !state.policeActive) return;
+      if (state.money < 15) {
+        showToast("Pul yetarli emas ($15 kerak)!", 2200);
+        return;
+      }
+      state.money -= 15;
+      state.hasFine = false;
+      state.policeActive = false;
+      state.fineCooldown = 10;
+      policeGroup.visible = false;
+      elFinePanel.classList.add('hidden');
+      elPolicePanel.classList.add('hidden');
+      elSiren.classList.remove('siren-active');
+      sfxCash();
+      showToast("✅ $15 jarima to'landi! Oq yo'l!", 2500);
+      elMoney.textContent = `$${state.money}`;
+    }
+
+    function spawnPolice() {
+      state.policeActive = true;
+      elPolicePanel.classList.remove('hidden');
+      elSiren.classList.add('siren-active');
+      policeGroup.visible = true;
+      const angle = Math.random() * Math.PI * 2;
+      policeGroup.position.set(
+        carGroup.position.x + Math.cos(angle) * 58,
+        0,
+        carGroup.position.z + Math.sin(angle) * 58
+      );
+      showToast("🚨 Jarima to'lanmadi! Militsiya ortingizdan quvmoqda!", 3800);
+    }
+
+    function arrestPlayer() {
+      state.mode = 'jail';
+      state.hasFine = false;
+      state.policeActive = false;
+      state.jailTimer = 120; // 2 minutes
+      state.speed = 0;
+      policeGroup.visible = false;
+      elFinePanel.classList.add('hidden');
+      elPolicePanel.classList.add('hidden');
+      elSiren.classList.remove('siren-active');
+      elJailModal.classList.remove('hidden');
+      sfxFine();
+    }
+
+    // =========================================================
+    //  8. SHOP MODAL LOGIC
+    // =========================================================
+    const shopModal = document.getElementById('shop-modal');
+    function openShop() {
+      if (state.mode === 'jail') return;
+      document.getElementById('shop-money').textContent = `$${state.money}`;
+      const list = document.getElementById('shop-list');
+      list.innerHTML = '';
+
+      CAR_CATALOG.forEach(car => {
+        const owned = state.ownedCars.includes(car.id);
+        const active = state.currentCarId === car.id;
+        const card = document.createElement('div');
+        card.className = `rounded-2xl p-4 border flex flex-col gap-2 ${active ? 'border-yellow-400 bg-yellow-400/10' : 'border-white/10 bg-slate-900/60'}`;
+        const hexColor = '#' + car.color.toString(16).padStart(6, '0');
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full bg-white/10">${car.tier}</span>
+            <span class="w-5 h-5 rounded-full border border-white/40" style="background:${hexColor}"></span>
+          </div>
+          <div class="font-black text-base text-white">${car.name}</div>
+          <div class="text-xs text-slate-300">${car.desc}</div>
+          <div class="text-xs text-slate-200 flex justify-between pt-1">
+            <span>Tezlik: <b class="text-yellow-400">${car.maxSpeed} km/s</b></span>
+            <span>Narx: <b class="text-emerald-400">${car.price === 0 ? 'Bepul' : '$' + car.price}</b></span>
+          </div>
+          <button class="mt-auto py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+            active ? 'bg-emerald-600/80 text-white' : owned ? 'bg-sky-500 text-slate-950' : 'btn-taxi'
+          }">
+            ${active ? 'Tanlangan ✓' : owned ? 'Haydash' : 'Sotib olish ($' + car.price + ')'}
+          </button>
+        `;
+        card.querySelector('button').onclick = () => {
+          if (active) return;
+          if (owned) {
+            state.currentCarId = car.id;
+            rebuildPlayerCar(car);
+            elCarName.textContent = car.name;
+            showToast(`🚗 ${car.name} tanlandi!`);
+            openShop();
+          } else {
+            if (state.money >= car.price) {
+              state.money -= car.price;
+              state.ownedCars.push(car.id);
+              state.currentCarId = car.id;
+              rebuildPlayerCar(car);
+              elMoney.textContent = `$${state.money}`;
+              elCarName.textContent = car.name;
+              sfxCash();
+              showToast(`🎉 Tabriklaymiz! ${car.name} sotib olindi!`);
+              openShop();
+            } else {
+              showToast(`Pul yetarli emas! Yana $${car.price - state.money} kerak.`);
+            }
+          }
+        };
+        list.appendChild(card);
+      });
+      shopModal.classList.remove('hidden');
+    }
+
+    document.getElementById('btn-shop').onclick = openShop;
+    document.getElementById('btn-close-shop').onclick = () => shopModal.classList.add('hidden');
+    document.getElementById('btn-pay-fine').onclick = payFine;
+    document.getElementById('btn-sound').onclick = (e) => {
+      state.soundOn = !state.soundOn;
+      e.target.textContent = state.soundOn ? '🔊' : '🔇';
+    };
+
+    // =========================================================
+    //  9. ENTER/EXIT CAR & SIT ON BENCH
+    // =========================================================
+    function toggleCarExit() {
+      if (state.mode === 'jail') return;
+      if (state.mode === 'car') {
+        state.mode = 'foot';
+        state.speed = 0;
+        const sideX = carGroup.position.x + Math.cos(state.heading) * 2.8;
+        const sideZ = carGroup.position.z - Math.sin(state.heading) * 2.8;
+        playerMesh.position.set(sideX, 0, sideZ);
+        playerMesh.rotation.y = state.heading;
+        playerMesh.visible = true;
+        showToast("🚶 Mashinadan tushdingiz. [F] bilan qayting.");
+      } else if (state.mode === 'foot') {
+        const dist = Math.hypot(playerMesh.position.x - carGroup.position.x, playerMesh.position.z - carGroup.position.z);
+        if (dist < 6.5) {
+          state.mode = 'car';
+          playerMesh.visible = false;
+          showToast("🚕 Mashinaga chiqdingiz!");
+        } else {
+          showToast("Mashinaga yaqinroq boring!");
+        }
+      } else if (state.mode === 'sitting') {
+        toggleBenchSit();
+      }
+    }
+
+    function findNearestBench() {
+      let best = null, bestDist = 4.2;
+      const px = state.mode === 'car' ? carGroup.position.x : playerMesh.position.x;
+      const pz = state.mode === 'car' ? carGroup.position.z : playerMesh.position.z;
+      benches.forEach(b => {
+        const d = Math.hypot(px - b.x, pz - b.z);
+        if (d < bestDist) { bestDist = d; best = b; }
+      });
+      return best;
+    }
+
+    function toggleBenchSit() {
+      if (state.mode === 'sitting') {
+        state.mode = 'foot';
+        playerMesh.position.y = 0;
+        showToast("Skameykadan turdingiz.");
+        return;
+      }
+      if (state.mode !== 'foot') return;
+      const bench = findNearestBench();
+      if (bench) {
+        state.mode = 'sitting';
+        state.activeBench = bench;
+        playerMesh.position.set(bench.x, 0.48, bench.z);
+        playerMesh.rotation.y = bench.rotY;
+        showToast("🪑 Shahar bog'ida dam olyapsiz... [E] Turish");
+      }
+    }
+
+    // =========================================================
+    //  10. INPUT HANDLING
+    // =========================================================
+    window.addEventListener('keydown', (e) => {
+      state.keys[e.code] = true;
+      if (!state.started) return;
+      if (e.code === 'KeyF') toggleCarExit();
+      if (e.code === 'KeyE') toggleBenchSit();
+      if (e.code === 'KeyB') {
+        if (shopModal.classList.contains('hidden')) openShop();
+        else shopModal.classList.add('hidden');
+      }
+      if (e.code === 'KeyP') payFine();
+    });
+    window.addEventListener('keyup', (e) => {
+      state.keys[e.code] = false;
+    });
+
+    // Touch / Mobile buttons
+    document.querySelectorAll('.mob-btn').forEach(btn => {
+      const code = btn.dataset.key;
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); state.keys[code] = true; });
+      btn.addEventListener('touchend', (e) => { e.preventDefault(); state.keys[code] = false; });
+    });
+    document.getElementById('mob-f').onclick = toggleCarExit;
+    document.getElementById('mob-e').onclick = toggleBenchSit;
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.getElementById('btn-start').onclick = () => {
+      initAudio();
+      state.started = true;
+      document.getElementById('start-screen').classList.add('hidden');
+      spawnNewMission();
+      showToast("🚕 Xush kelibsiz! Birinchi mijozni olish uchun yashil nurga boring.", 3500);
+    };
+
+    // =========================================================
+    //  11. MINIMAP RENDERER (Bottom-left corner)
+    // =========================================================
+    const mmCanvas = document.getElementById('minimap');
+    const mmCtx = mmCanvas.getContext('2d');
+
+    function drawMinimap() {
+      const W = mmCanvas.width, H = mmCanvas.height;
+      const scale = 0.14; // zoom factor
+      const cx = state.mode === 'car' ? carGroup.position.x : playerMesh.position.x;
+      const cz = state.mode === 'car' ? carGroup.position.z : playerMesh.position.z;
+
+      mmCtx.fillStyle = '#14532d';
+      mmCtx.fillRect(0, 0, W, H);
+
+      // Roads
+      mmCtx.strokeStyle = '#475569';
+      mmCtx.lineWidth = 2.5;
+      for (let i = -8; i <= 8; i++) {
+        if (i === 0) continue;
+        const rx = W / 2 + (i * roadSpacing - cx) * scale;
+        mmCtx.beginPath(); mmCtx.moveTo(rx, 0); mmCtx.lineTo(rx, H); mmCtx.stroke();
+        const rz = H / 2 + (i * roadSpacing - cz) * scale;
+        mmCtx.beginPath(); mmCtx.moveTo(0, rz); mmCtx.lineTo(W, rz); mmCtx.stroke();
+      }
+
+      // City Park
+      const px = W / 2 + (0 - cx) * scale;
+      const pz = H / 2 + (0 - cz) * scale;
+      mmCtx.fillStyle = '#22c55e';
+      mmCtx.fillRect(px - 8, pz - 8, 16, 16);
+
+      // Car Shop
+      const sx = W / 2 + (SHOP_POS.x + 25 - cx) * scale;
+      const sz = H / 2 + (SHOP_POS.z - 25 - cz) * scale;
+      mmCtx.fillStyle = '#38bdf8';
+      mmCtx.beginPath(); mmCtx.arc(sx, sz, 4.5, 0, Math.PI * 2); mmCtx.fill();
+
+      // Mission Target
+      const target = state.missionStage === 'pickup' ? state.pickupPos : state.dropoffPos;
+      const tx = W / 2 + (target.x - cx) * scale;
+      const tz = H / 2 + (target.z - cz) * scale;
+      mmCtx.fillStyle = state.missionStage === 'pickup' ? '#4ade80' : '#facc15';
+      mmCtx.beginPath();
+      mmCtx.arc(Math.max(5, Math.min(W - 5, tx)), Math.max(5, Math.min(H - 5, tz)), 5, 0, Math.PI * 2);
+      mmCtx.fill();
+
+      // Police dot
+      if (state.policeActive) {
+        const polx = W / 2 + (policeGroup.position.x - cx) * scale;
+        const polz = H / 2 + (policeGroup.position.z - cz) * scale;
+        mmCtx.fillStyle = (Math.floor(Date.now() / 180) % 2 === 0) ? '#ef4444' : '#3b82f6';
+        mmCtx.beginPath();
+        mmCtx.arc(Math.max(5, Math.min(W - 5, polx)), Math.max(5, Math.min(H - 5, polz)), 4.5, 0, Math.PI * 2);
+        mmCtx.fill();
+      }
+
+      // Player center arrow
+      mmCtx.fillStyle = '#ffffff';
+      mmCtx.beginPath();
+      mmCtx.arc(W / 2, H / 2, 4, 0, Math.PI * 2);
+      mmCtx.fill();
+
+      document.getElementById('hud-coords').textContent = `${(cx * KM_SCALE).toFixed(1)}, ${(cz * KM_SCALE).toFixed(1)} km`;
+    }
+
+    // =========================================================
+    //  12. MAIN GAME LOOP
+    // =========================================================
+    let lastTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      // Update Traffic Lights
+      trafficLights.forEach(tl => {
+        tl.timer += dt;
+        if (tl.timer > 7) {
+          tl.timer = 0;
+          tl.isRed = !tl.isRed;
+        }
+        tl.redLight.visible = tl.isRed;
+        tl.greenLight.visible = !tl.isRed;
+      });
+
+      if (state.started) {
+        // Cooldowns & timers
+        if (state.fineCooldown > 0) state.fineCooldown -= dt;
+
+        // Jail countdown (2 minutes = 120s)
+        if (state.mode === 'jail') {
+          state.jailTimer -= dt;
+          if (state.jailTimer <= 0) {
+            state.jailTimer = 0;
+            state.mode = 'car';
+            elJailModal.classList.add('hidden');
+            showToast("🎉 Ozodlikka chiqdingiz! Endi qoidalarga amal qiling.", 3200);
+          }
+          const mins = Math.floor(state.jailTimer / 60).toString().padStart(2, '0');
+          const secs = Math.floor(state.jailTimer % 60).toString().padStart(2, '0');
+          elJailTimer.textContent = `${mins}:${secs}`;
+        }
+
+        // Fine countdown
+        if (state.hasFine && !state.policeActive && state.mode !== 'jail') {
+          state.fineTimer -= dt;
+          elFineTimer.textContent = `${Math.ceil(state.fineTimer)}s`;
+          if (state.fineTimer <= 0) {
+            spawnPolice();
+          }
+        }
+
+        // Driving mode
+        if (state.mode === 'car') {
+          const spec = getCurrentCar();
+          const maxWorldSpeed = spec.maxSpeed * 0.42; // calibrated feel
+          const forward = state.keys['KeyW'] || state.keys['ArrowUp'];
+          const backward = state.keys['KeyS'] || state.keys['ArrowDown'];
+          const left = state.keys['KeyA'] || state.keys['ArrowLeft'];
+          const right = state.keys['KeyD'] || state.keys['ArrowRight'];
+
+          if (forward) state.speed += spec.accel * dt;
+          else if (backward) state.speed -= spec.accel * 1.15 * dt;
+          else state.speed *= Math.pow(0.18, dt);
+
+          state.speed = Math.max(-maxWorldSpeed * 0.4, Math.min(maxWorldSpeed, state.speed));
+
+          if (Math.abs(state.speed) > 0.6) {
+            const dir = state.speed >= 0 ? 1 : -1;
+            if (left) state.heading += spec.turnSpeed * dt * dir;
+            if (right) state.heading -= spec.turnSpeed * dt * dir;
+          }
+
+          carGroup.position.x += Math.sin(state.heading) * state.speed * dt;
+          carGroup.position.z += Math.cos(state.heading) * state.speed * dt;
+
+          // World bounds
+          carGroup.position.x = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, carGroup.position.x));
+          carGroup.position.z = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, carGroup.position.z));
+          carGroup.rotation.y = state.heading;
+
+          const displayKmh = Math.round(Math.abs(state.speed) / 0.42);
+          elSpeed.textContent = displayKmh;
+
+          // City speed rule check (> 80 km/h inside city radius)
+          const distCenter = Math.hypot(carGroup.position.x, carGroup.position.z);
+          if (distCenter < CITY_RADIUS) {
+            elZone.textContent = "Shahar • Max 80 km/s";
+            elZone.className = "px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold";
+            if (displayKmh > 92) {
+              triggerFine("Tezlik 80 km/s dan oshdi!");
+            }
+          } else {
+            elZone.textContent = "Trassa • Erkin";
+            elZone.className = "px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-bold";
+          }
+
+          // Red light check
+          trafficLights.forEach(tl => {
+            if (tl.isRed && displayKmh > 25) {
+              const d = Math.hypot(carGroup.position.x - tl.x, carGroup.position.z - tl.z);
+              if (d < 10) triggerFine("Qizil chiroqdan o'tildi!");
+            }
+          });
+
+          // Smooth chase camera
+          const camDist = 11.5;
+          const camHeight = 5.4;
+          const targetCamX = carGroup.position.x - Math.sin(state.heading) * camDist;
+          const targetCamZ = carGroup.position.z - Math.cos(state.heading) * camDist;
+          camera.position.lerp(new THREE.Vector3(targetCamX, camHeight, targetCamZ), 0.1);
+          camera.lookAt(carGroup.position.x, 1.8, carGroup.position.z);
+
+          elPrompt.textContent = "[F] Mashinadan tushish";
+          elPrompt.classList.remove('hidden');
+        }
+
+        // On-foot mode
+        if (state.mode === 'foot') {
+          const walkSpeed = 13;
+          let move = 0;
+          if (state.keys['KeyW'] || state.keys['ArrowUp']) move = 1;
+          if (state.keys['KeyS'] || state.keys['ArrowDown']) move = -1;
+          if (state.keys['KeyA'] || state.keys['ArrowLeft']) state.camYaw += 2.2 * dt;
+          if (state.keys['KeyD'] || state.keys['ArrowRight']) state.camYaw -= 2.2 * dt;
+
+          if (move !== 0) {
+            playerMesh.position.x += Math.sin(state.camYaw) * move * walkSpeed * dt;
+            playerMesh.position.z += Math.cos(state.camYaw) * move * walkSpeed * dt;
+            playerMesh.rotation.y = state.camYaw;
+          }
+          elSpeed.textContent = "0";
+
+          const targetCamX = playerMesh.position.x - Math.sin(state.camYaw) * 8;
+          const targetCamZ = playerMesh.position.z - Math.cos(state.camYaw) * 8;
+          camera.position.lerp(new THREE.Vector3(targetCamX, 4.2, targetCamZ), 0.12);
+          camera.lookAt(playerMesh.position.x, 1.6, playerMesh.position.z);
+
+          const bench = findNearestBench();
+          const nearCar = Math.hypot(playerMesh.position.x - carGroup.position.x, playerMesh.position.z - carGroup.position.z) < 6.5;
+          if (bench) {
+            elPrompt.textContent = "[E] Skameykaga o'tirish";
+            elPrompt.classList.remove('hidden');
+          } else if (nearCar) {
+            elPrompt.textContent = "[F] Mashinaga chiqish";
+            elPrompt.classList.remove('hidden');
+          } else {
+            elPrompt.classList.add('hidden');
+          }
+        }
+
+        // Sitting on Park Bench mode
+        if (state.mode === 'sitting' && state.activeBench) {
+          const bx = state.activeBench.x, bz = state.activeBench.z;
+          camera.position.lerp(new THREE.Vector3(bx + 6, 4.2, bz + 7), 0.06);
+          camera.lookAt(0, 1.8, 0); // Look towards the central fountain
+          elPrompt.textContent = "[E] Skameykadan turish";
+          elPrompt.classList.remove('hidden');
+        }
+
+        // Police AI Chase
+        if (state.policeActive && state.mode !== 'jail') {
+          const targetPos = state.mode === 'car' ? carGroup.position : playerMesh.position;
+          const dx = targetPos.x - policeGroup.position.x;
+          const dz = targetPos.z - policeGroup.position.z;
+          const dist = Math.hypot(dx, dz);
+          const polSpeed = 38;
+          if (dist > 0.1) {
+            policeGroup.position.x += (dx / dist) * polSpeed * dt;
+            policeGroup.position.z += (dz / dist) * polSpeed * dt;
+            policeGroup.rotation.y = Math.atan2(dx, dz);
+          }
+          // Siren sound pulse
+          sirenTick += dt;
+          if (sirenTick > 0.35) {
+            sirenTick = 0;
+            playTone(Math.floor(now / 350) % 2 === 0 ? 780 : 580, 0.25, 'sine', 0.05);
+          }
+          if (dist < 4.5) {
+            arrestPlayer();
+          }
+        }
+
+        // Mission Progress & Floating Direction Arrow
+        const activeTarget = state.missionStage === 'pickup' ? state.pickupPos : state.dropoffPos;
+        const playerPos = state.mode === 'car' ? carGroup.position : playerMesh.position;
+        const distToTarget = Math.hypot(playerPos.x - activeTarget.x, playerPos.z - activeTarget.z);
+        document.getElementById('mission-dist').textContent = `${(distToTarget * KM_SCALE * 3.5).toFixed(1)} km`;
+
+        arrowGroup.position.set(carGroup.position.x, 3.6 + Math.sin(now * 0.006) * 0.25, carGroup.position.z);
+        arrowGroup.lookAt(activeTarget.x, 3.6, activeTarget.z);
+        arrowCone.material.color.setHex(state.missionStage === 'pickup' ? 0x22c55e : 0xfacc15);
+
+        if (state.missionStage === 'pickup' && distToTarget < 7.5 && state.mode === 'car') {
+          state.missionStage = 'dropoff';
+          pickupMarker.visible = false;
+          dropoffMarker.position.set(state.dropoffPos.x, 0, state.dropoffPos.z);
+          dropoffMarker.visible = true;
+          sfxPickup();
+          showToast(`👤 Yo'lovchi olindi! Manzilga yetkazing (+$${state.expectedFare})`, 2800);
+          updateMissionUI();
+        } else if (state.missionStage === 'dropoff' && distToTarget < 8.5 && state.mode === 'car') {
+          state.money += state.expectedFare;
+          state.tripsCompleted++;
+          elMoney.textContent = `$${state.money}`;
+          sfxCash();
+          showToast(`💰 Barakalla! +$${state.expectedFare} oldingiz!`, 3000);
+          spawnNewMission();
+        }
+
+        drawMinimap();
+      } else {
+        // Idle camera orbiting Shahar Bog'i before game starts
+        const t = now * 0.00025;
+        camera.position.set(Math.cos(t) * 65, 28, Math.sin(t) * 65);
+        camera.lookAt(0, 2, 0);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
